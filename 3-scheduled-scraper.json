@@ -1,0 +1,244 @@
+{
+  "name": "Demo 3 · Scheduled scraper → Google Sheets with breakage alert",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "4c5373eb-ae2f-4f73-8368-3f80d2b54ffd",
+      "name": "Every morning 7:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.SCRAPE_URL || 'https://books.toscrape.com/' }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "bd04c2d8-859e-41fe-9d2a-ca95dcbc90f3",
+      "name": "Fetch page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "article.product_pod h3 a",
+              "returnValue": "attribute",
+              "attribute": "title",
+              "returnArray": true
+            },
+            {
+              "key": "price",
+              "cssSelector": "article.product_pod .price_color",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true
+        }
+      },
+      "id": "7f091945-7241-431d-b001-7521700f59a5",
+      "name": "Extract items",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { title = [], price = [] } = $input.first().json;\nif (!title.length) throw new Error('0 items extracted: the page layout probably changed');\nconst today = new Date().toISOString().slice(0, 10);\nreturn title.map((t, i) => ({ json: { date: today, title: t, price: parseFloat(String(price[i] || '').replace(/[^0-9.]/g, '')) || null } }));"
+      },
+      "id": "9745bd4d-9b41-47dc-9f38-171f574ba314",
+      "name": "Clean + check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $env.PRICES_SHEET_URL }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Prices"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "title"
+          ]
+        },
+        "options": {}
+      },
+      "id": "6d48a1f4-1b15-41cc-b30e-d8277a6bb1c8",
+      "name": "Append to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {},
+      "id": "e84ed53e-519a-4c75-843b-8f7d5619658c",
+      "name": "On error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.ALERT_CHAT_ID }}",
+        "text": "={{ '⚠️ Workflow failed: ' + $json.workflow.name + '\\nNode: ' + $json.execution.lastNodeExecuted + '\\nError: ' + $json.execution.error.message + '\\n' + $json.execution.url }}",
+        "additionalFields": {}
+      },
+      "id": "c599e9bf-32cf-4a65-bbc7-86b222c19498",
+      "name": "Telegram alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Scheduled price/lead scraper\nDaily 7:00 → fetch page → extract with CSS selectors → clean numbers → upsert into Google Sheets (no duplicates).\nIf the site layout changes and 0 items come back, the workflow FAILS LOUDLY and sends a Telegram alert instead of writing empty rows.\nDemo target: books.toscrape.com (a site made for scraping practice). Env: SCRAPE_URL, PRICES_SHEET_URL, ALERT_CHAT_ID.",
+        "height": 220,
+        "width": 520
+      },
+      "id": "fe387ae8-f93c-43e8-97c5-9464167a42ee",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -200,
+        -260
+      ]
+    }
+  ],
+  "connections": {
+    "Every morning 7:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch page": {
+      "main": [
+        [
+          {
+            "node": "Extract items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract items": {
+      "main": [
+        [
+          {
+            "node": "Clean + check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean + check": {
+      "main": [
+        [
+          {
+            "node": "Append to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On error": {
+      "main": [
+        [
+          {
+            "node": "Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false
+}

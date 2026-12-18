@@ -1,0 +1,13 @@
+name: ci
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install -g n8n
+      - run: ./test/run.sh
+        env: { N8N_RUNNERS_ENABLED: "false", N8N_DIAGNOSTICS_ENABLED: "false" }
